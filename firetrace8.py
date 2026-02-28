@@ -412,7 +412,7 @@ class ClientesTab(tk.Frame):
         sf.pack(fill="x", padx=8)
         label(sf, "Buscar:", fg=TEXT_SECONDARY).pack(side="left")
         self.search_var = tk.StringVar()
-        self.search_var.trace("w", lambda *a: self.load())
+        self.search_var.trace_add("write", lambda *a: self.load())
         entry(sf, textvariable=self.search_var, width=40).pack(side="left", padx=6)
 
         # Tree
@@ -741,14 +741,14 @@ class IntervencionesTab(tk.Frame):
         ff.pack(fill="x", padx=8)
         label(ff, "Cliente:", fg=TEXT_SECONDARY).pack(side="left")
         self.filtro_cliente = tk.StringVar()
-        self.filtro_cliente.trace("w", lambda *a: self.load())
+        self.filtro_cliente.trace_add("write", lambda *a: self.load())
         self._clientes_list = ["(Todos)"]
         self.combo_cliente = combo(ff, self._clientes_list, textvariable=self.filtro_cliente, width=22)
         self.combo_cliente.pack(side="left", padx=6)
         self.filtro_cliente.set("(Todos)")
         label(ff, "  Tipo:", fg=TEXT_SECONDARY).pack(side="left")
         self.filtro_tipo = tk.StringVar(value="(Todos)")
-        self.filtro_tipo.trace("w", lambda *a: self.load())
+        self.filtro_tipo.trace_add("write", lambda *a: self.load())
         combo(ff, ["(Todos)"] + TIPOS_INTERVENCION, textvariable=self.filtro_tipo, width=14).pack(side="left", padx=6)
         self._refresh_clientes()
 
@@ -1037,11 +1037,11 @@ class CorrectivosTab(tk.Frame):
         ff.pack(fill="x", padx=8)
         label(ff, "Estado:", fg=TEXT_SECONDARY).pack(side="left")
         self.filtro_estado = tk.StringVar(value="Pendiente")
-        self.filtro_estado.trace("w", lambda *a: self.load())
+        self.filtro_estado.trace_add("write", lambda *a: self.load())
         combo(ff, ["(Todos)", "Pendiente", "En proceso", "Cerrado"], textvariable=self.filtro_estado, width=14).pack(side="left", padx=6)
         label(ff, "  Prioridad:", fg=TEXT_SECONDARY).pack(side="left")
         self.filtro_prio = tk.StringVar(value="(Todos)")
-        self.filtro_prio.trace("w", lambda *a: self.load())
+        self.filtro_prio.trace_add("write", lambda *a: self.load())
         combo(ff, ["(Todos)"] + PRIORIDADES, textvariable=self.filtro_prio, width=10).pack(side="left", padx=6)
 
         cols = ("id","cliente","equipo","prioridad","apertura","cierre","tecnico","descripcion","estado")
@@ -1300,7 +1300,7 @@ class AgendaTab(tk.Frame):
         ff.pack(fill="x", padx=8)
         label(ff, "Estado:", fg=TEXT_SECONDARY).pack(side="left")
         self.filtro = tk.StringVar(value="Pendiente")
-        self.filtro.trace("w", lambda *a: self.load())
+        self.filtro.trace_add("write", lambda *a: self.load())
         combo(ff, ["(Todos)","Pendiente","Completado","Cancelado"], textvariable=self.filtro, width=14).pack(side="left", padx=6)
 
         cols = ("id","fecha","hora","cliente","tipo","descripcion","estado")
@@ -2206,6 +2206,7 @@ class ProyectosTab(tk.Frame):
         self.editing_entry = None
         self.editing_item = None
         self.editing_col = None
+        self._estado_modal_abierto = False  # Guard: evita abrir modal de estado dos veces
         self._build()
         self.load()
 
@@ -2316,8 +2317,9 @@ class ProyectosTab(tk.Frame):
     # ─── Clic simple: cambiar estado ────────────────────────────────────
     def _on_single_click(self, event):
         """Clic simple en columna Estado abre modal con radio buttons."""
-        # Primero deixar que el Treeview maneje la selección normalmente
-        # Luego verificamos si fue en la columna de Estado
+        # En modo multiselección, no procesar clics de estado
+        if self.multiselect_mode.get():
+            return
 
         region = self.tree_act.identify_region(event.x, event.y)
         if region != "cell":
@@ -2330,6 +2332,10 @@ class ProyectosTab(tk.Frame):
 
         # Solo procesar si es la columna Estado (#3)
         if column != "#3":
+            return
+
+        # Evitar doble apertura del modal (doble-clic genera dos single-clicks)
+        if self._estado_modal_abierto:
             return
 
         # Usar after para permitir que el Treeview complete su selección primero
@@ -2362,103 +2368,110 @@ class ProyectosTab(tk.Frame):
 
     # ─── Modal de selección de estado con radio buttons ─────────────────
     def _abrir_modal_estado(self, item, act_id, estado_actual):
-        """Abre un modal con radio buttons para seleccionar el estado."""
-        # Cerrar cualquier edición activa
+        """Abre un modal de opciones. Un clic en cualquier opcion aplica y cierra."""
+        if self._estado_modal_abierto:
+            return
+        self._estado_modal_abierto = True
         self._finalizar_edicion()
 
-        # Crear ventana modal
         popup = tk.Toplevel(self)
         popup.title("Cambiar Estado")
         popup.configure(bg=CARD_BG)
         popup.resizable(False, False)
         popup.grab_set()
 
-        # Barra de color superior
+        def _cerrar():
+            self._estado_modal_abierto = False
+            popup.destroy()
+
+        popup.protocol("WM_DELETE_WINDOW", _cerrar)
+
         tk.Frame(popup, bg=C_PROYECTOS, height=3).pack(fill="x")
 
-        # Contenido
-        f = tk.Frame(popup, bg=CARD_BG, padx=20, pady=16)
+        f = tk.Frame(popup, bg=CARD_BG, padx=20, pady=14)
         f.pack(fill="both", expand=True)
 
         tk.Label(f, text="Seleccionar Estado:",
                  font=("Segoe UI", 11, "bold"),
-                 fg=TEXT_PRIMARY, bg=CARD_BG).pack(anchor="w", pady=(0, 12))
+                 fg=TEXT_PRIMARY, bg=CARD_BG).pack(anchor="w", pady=(0, 4))
+        tk.Label(f, text="Clic en una opcion para aplicar y cerrar",
+                 font=("Segoe UI", 8), fg=TEXT_SECONDARY, bg=CARD_BG).pack(anchor="w", pady=(0, 10))
 
-        # Variable para el estado seleccionado
-        estado_seleccionado = tk.StringVar(value=estado_actual if estado_actual else "Pendiente")
-
-        # Crear radio buttons para cada estado (excluyendo vacío)
-        for estado in ESTADOS_ACTIVIDAD[1:]:  # Saltar el primer elemento (vacío)
-            color = COLOR_ESTADO.get(estado, TEXT_SECONDARY)
-            rb = tk.Radiobutton(
-                f,
-                text=estado,
-                variable=estado_seleccionado,
-                value=estado,
-                font=FONT_BODY,
-                fg=color,
-                bg=CARD_BG,
-                activebackground=CARD_BG,
-                activeforeground=color,
-                selectcolor="#e8e8e8",
-                pady=6,
-                cursor="hand2"
-            )
-            rb.pack(anchor="w", padx=20)
-
-        # Botones
-        bf = tk.Frame(f, bg=CARD_BG, pady=(16, 0))
-        bf.pack(fill="x")
-
-        def guardar():
-            nuevo_estado = estado_seleccionado.get()
-            if not nuevo_estado:
-                messagebox.showwarning("Estado", "Selecciona un estado.")
-                return
-
-            # Actualizar en base de datos
+        def _aplicar(nuevo_estado):
             conn = get_conn()
-            conn.execute("UPDATE actividades SET estado=? WHERE id=?",
-                         (nuevo_estado, act_id))
+            conn.execute("UPDATE actividades SET estado=? WHERE id=?", (nuevo_estado, act_id))
             conn.commit()
             conn.close()
+            try:
+                if self.tree_act.exists(item):
+                    vals = list(self.tree_act.item(item, "values"))
+                    vals[2] = nuevo_estado if nuevo_estado else "—"
+                    self.tree_act.item(item, values=vals)
+                    self._aplicar_color_fila(item, nuevo_estado)
+            except Exception:
+                pass
+            self.after(50, self._actualizar_progreso_liviano)
+            _cerrar()
 
-            # Actualizar en el treeview
-            values = list(self.tree_act.item(item, "values"))
-            values[2] = nuevo_estado if nuevo_estado else "—"
-            self.tree_act.item(item, values=values)
+        # Lista completa: vacío primero, luego el resto
+        opciones = [("— Sin estado —", "")] + [(e, e) for e in ESTADOS_ACTIVIDAD[1:]]
 
-            # Aplicar color de estado
-            self._aplicar_color_fila(item, nuevo_estado)
+        for label_txt, valor in opciones:
+            color = COLOR_ESTADO.get(valor, TEXT_SECONDARY)
+            es_actual = (valor == estado_actual)
+            bg_normal = "#e8f5e9" if es_actual else CARD_BG
 
-            # Actualizar progreso
-            self.after(100, self._actualizar_progreso_liviano)
+            fila = tk.Frame(f, bg=bg_normal, cursor="hand2")
+            fila.pack(fill="x", pady=1)
 
-            popup.destroy()
+            prefijo = "●  " if es_actual else "○  "
+            peso = "bold" if es_actual else "normal"
+            lbl = tk.Label(fila, text=f"{prefijo}{label_txt}",
+                           font=("Segoe UI", 10, peso),
+                           fg=color, bg=bg_normal,
+                           anchor="w", padx=14, pady=7, cursor="hand2")
+            lbl.pack(fill="x")
 
-        def cancelar():
-            popup.destroy()
+            # Closure correcto para capturar valor
+            def _make_cmd(v):
+                return lambda e=None: _aplicar(v)
 
-        btn(bf, "💾 Guardar", guardar, color=C_PROYECTOS).pack(side="right", padx=(4, 0))
-        btn(bf, "Cancelar", cancelar, color=CARD_BG).pack(side="right")
+            lbl.bind("<Button-1>", _make_cmd(valor))
+            fila.bind("<Button-1>", _make_cmd(valor))
 
-        # Centrar popup en la ventana principal
+            def _hover_in(e, w=lbl):
+                w.config(bg="#e0f2f1")
+                w.master.config(bg="#e0f2f1")
+
+            def _hover_out(e, w=lbl, v=valor):
+                bg = "#e8f5e9" if v == estado_actual else CARD_BG
+                w.config(bg=bg)
+                w.master.config(bg=bg)
+
+            lbl.bind("<Enter>", _hover_in)
+            lbl.bind("<Leave>", _hover_out)
+
+        tk.Frame(f, bg=BORDER, height=1).pack(fill="x", pady=(10, 0))
+        btn(f, "Cancelar", _cerrar, color=CARD_BG).pack(anchor="e", pady=(8, 0))
+
         popup.update_idletasks()
         rx = self.winfo_rootx() + self.winfo_width() // 2 - popup.winfo_width() // 2
         ry = self.winfo_rooty() + self.winfo_height() // 2 - popup.winfo_height() // 2
         popup.geometry(f"+{rx}+{ry}")
-
-        # Bindear teclado
-        popup.bind("<Return>", lambda e: guardar())
-        popup.bind("<Escape>", lambda e: cancelar())
+        popup.bind("<Escape>", lambda e: _cerrar())
 
     # ─── Doble clic: editar Nº Reporte con popup ─────────────────────
     def _on_double_click_act(self, event):
-        """Doble clic en columna Nº Reporte abre popup de edición."""
+        """Doble clic en columna Nº Reporte abre popup de edición.
+        La columna Estado se maneja con clic simple — ignorar doble clic en ella."""
         region = self.tree_act.identify_region(event.x, event.y)
         if region != "cell":
             return
         column = self.tree_act.identify_column(event.x)
+
+        # Ignorar columna Estado (#3) — ya se maneja con clic simple
+        if column == "#3":
+            return
         item   = self.tree_act.identify_row(event.y)
         if not item:
             return
@@ -2535,6 +2548,10 @@ class ProyectosTab(tk.Frame):
 
     def _iniciar_edicion(self, item, col_idx):
         """Inicia la edición de una celda específica"""
+        # Estado (col_idx==2) se maneja exclusivamente por modal — nunca edición inline
+        if col_idx == 2:
+            return
+
         self.editing_item = item
         self.editing_col = col_idx
 
@@ -2562,68 +2579,50 @@ class ProyectosTab(tk.Frame):
         except Exception:
             return
 
-        # Columna reporte (#4, col_idx=3): Entry de texto
-        # Columna estado (#3, col_idx=2): Combobox
-        if col_idx == 2:  # Estado
-            self.editing_entry = ttk.Combobox(
-                self.tree_act,
-                values=ESTADOS_ACTIVIDAD,
-                font=FONT_BODY,
-                state="readonly"
-            )
-            self.editing_entry.set(current_value)
-            self.editing_entry.bind("<<ComboboxSelected>>",
-                                   lambda e: self._guardar_edicion(act_id, col_idx))
-            # FocusOut con delay para no cerrar antes de seleccionar
-            self.editing_entry.bind("<FocusOut>",
-                lambda e: self.after(150, self._finalizar_edicion))
-        else:  # descripcion (1), reporte (3), notas (4) — Entry normal
-            self.editing_entry = tk.Entry(
-                self.tree_act,
-                font=FONT_BODY,
-                bg="#fffde7",          # amarillo muy suave — indica que está activo
-                fg=TEXT_PRIMARY,
-                relief="solid",
-                borderwidth=1,
-                highlightthickness=1,
-                highlightcolor=C_PROYECTOS,
-                highlightbackground=C_PROYECTOS,
-                insertbackground=C_PROYECTOS
-            )
-            self.editing_entry.insert(0, current_value)
-            self.editing_entry.select_range(0, tk.END)
-            self.editing_entry.bind("<Return>",
-                                   lambda e: self._guardar_edicion(act_id, col_idx))
-            self.editing_entry.bind("<Tab>",
-                                   lambda e: self._guardar_edicion(act_id, col_idx))
-            self.editing_entry.bind("<Escape>",
-                                   lambda e: self._finalizar_edicion())
-            # FocusOut con delay para no destruir antes de guardar con Return
-            self.editing_entry.bind("<FocusOut>",
-                lambda e: self.after(100,
-                    lambda: self._guardar_edicion(act_id, col_idx)
-                    if self.editing_entry else None))
+        # Entry normal para descripcion (1), reporte (3), notas (4)
+        self.editing_entry = tk.Entry(
+            self.tree_act,
+            font=FONT_BODY,
+            bg="#fffde7",          # amarillo muy suave — indica que está activo
+            fg=TEXT_PRIMARY,
+            relief="solid",
+            borderwidth=1,
+            highlightthickness=1,
+            highlightcolor=C_PROYECTOS,
+            highlightbackground=C_PROYECTOS,
+            insertbackground=C_PROYECTOS
+        )
+        self.editing_entry.insert(0, current_value)
+        self.editing_entry.select_range(0, tk.END)
+        self.editing_entry.bind("<Return>",
+                               lambda e: self._guardar_edicion(act_id, col_idx))
+        self.editing_entry.bind("<Tab>",
+                               lambda e: self._guardar_edicion(act_id, col_idx))
+        self.editing_entry.bind("<Escape>",
+                               lambda e: self._finalizar_edicion())
+        # FocusOut con delay para no destruir antes de guardar con Return
+        self.editing_entry.bind("<FocusOut>",
+            lambda e: self.after(100,
+                lambda: self._guardar_edicion(act_id, col_idx)
+                if self.editing_entry else None))
 
         # Asegurar que el Entry tenga ancho mínimo visible
         min_width = max(width, 120)
         self.editing_entry.place(x=x, y=y, width=min_width, height=height)
         self.editing_entry.focus_set()
 
-        # Para combobox, abrir lista automáticamente
-        if col_idx == 2:
-            self.after(50, lambda: self.editing_entry.event_generate('<Button-1>')
-                       if self.editing_entry else None)
-
     def _guardar_edicion(self, act_id, col_idx, event=None):
         """Guarda el valor editado en la base de datos"""
         if not self.editing_entry or not self.editing_item:
             return
+
+        # Estado (col_idx==2) se maneja exclusivamente por modal — no procesar aquí
+        if col_idx == 2:
+            self._finalizar_edicion()
+            return
             
         # Obtener nuevo valor
-        if col_idx == 2:  # Combobox
-            new_value = self.editing_entry.get()
-        else:  # Entry
-            new_value = self.editing_entry.get().strip()
+        new_value = self.editing_entry.get().strip()
         
         # Mapear columna a campo de base de datos
         campos = ["", "descripcion", "estado", "numero_reporte", "notas"]
@@ -2780,6 +2779,11 @@ class ProyectosTab(tk.Frame):
             messagebox.showwarning("Selección", "No hay actividades seleccionadas.")
             return
 
+        # Evitar doble apertura de modal
+        if self._estado_modal_abierto:
+            return
+        self._estado_modal_abierto = True
+
         # Cerrar cualquier edición activa
         self._finalizar_edicion()
 
@@ -2790,79 +2794,82 @@ class ProyectosTab(tk.Frame):
         popup.resizable(False, False)
         popup.grab_set()
 
-        # Barra de color superior
+        def _on_popup_close():
+            self._estado_modal_abierto = False
+            popup.destroy()
+
+        popup.protocol("WM_DELETE_WINDOW", _on_popup_close)
+
         tk.Frame(popup, bg=C_PROYECTOS, height=3).pack(fill="x")
 
-        f = tk.Frame(popup, bg=CARD_BG, padx=20, pady=16)
+        f = tk.Frame(popup, bg=CARD_BG, padx=20, pady=14)
         f.pack(fill="both", expand=True)
 
-        tk.Label(f, text=f"Cambiar estado de {len(seleccionados)} actividades:",
-                font=("Segoe UI", 11, "bold"), fg=TEXT_PRIMARY, bg=CARD_BG).pack(anchor="w", pady=(0, 12))
+        tk.Label(f, text=f"Cambiar estado — {len(seleccionados)} actividades:",
+                font=("Segoe UI", 11, "bold"), fg=TEXT_PRIMARY, bg=CARD_BG).pack(anchor="w", pady=(0, 4))
+        tk.Label(f, text="Clic en una opcion para aplicar a todas y cerrar",
+                font=("Segoe UI", 8), fg=TEXT_SECONDARY, bg=CARD_BG).pack(anchor="w", pady=(0, 10))
 
-        # Variable para el estado seleccionado
-        estado_seleccionado = tk.StringVar(value="Pendiente")
-
-        # Crear radio buttons para cada estado (excluyendo vacío)
-        for estado in ESTADOS_ACTIVIDAD[1:]:  # Saltar el primer elemento (vacío)
-            color = COLOR_ESTADO.get(estado, TEXT_SECONDARY)
-            rb = tk.Radiobutton(
-                f,
-                text=estado,
-                variable=estado_seleccionado,
-                value=estado,
-                font=FONT_BODY,
-                fg=color,
-                bg=CARD_BG,
-                activebackground=CARD_BG,
-                activeforeground=color,
-                selectcolor="#e8e8e8",
-                pady=6,
-                cursor="hand2"
-            )
-            rb.pack(anchor="w", padx=20)
-
-        def aplicar():
-            nuevo_estado = estado_seleccionado.get()
-            if not nuevo_estado:
-                messagebox.showwarning("Estado", "Selecciona un estado.")
-                return
-
+        def _aplicar_masivo(nuevo_estado):
             conn = get_conn()
             cambios = 0
             for item in seleccionados:
-                act_id = self.tree_act.item(item, "values")[0]
-                conn.execute("UPDATE actividades SET estado=? WHERE id=?", (nuevo_estado, act_id))
-                # Actualizar visualmente
-                values = list(self.tree_act.item(item, "values"))
-                values[2] = nuevo_estado
-                self.tree_act.item(item, values=values)
-                self._aplicar_color_fila(item, nuevo_estado)
-                cambios += 1
-
+                try:
+                    if not self.tree_act.exists(item):
+                        continue
+                    act_id = self.tree_act.item(item, "values")[0]
+                    conn.execute("UPDATE actividades SET estado=? WHERE id=?", (nuevo_estado, act_id))
+                    vals = list(self.tree_act.item(item, "values"))
+                    vals[2] = nuevo_estado if nuevo_estado else "—"
+                    self.tree_act.item(item, values=vals)
+                    self._aplicar_color_fila(item, nuevo_estado)
+                    cambios += 1
+                except Exception:
+                    pass
             conn.commit()
             conn.close()
-
-            # Forzar actualización visual de todos los elementos
             self.tree_act.update_idletasks()
-
-            # Actualizar progreso
             self._actualizar_progreso_liviano()
-
+            self._estado_modal_abierto = False
             popup.destroy()
-            messagebox.showinfo("Éxito", f"Se cambió el estado de {cambios} actividades.")
+            messagebox.showinfo("Éxito", f"Estado actualizado en {cambios} actividades.")
 
-        def cancelar():
-            popup.destroy()
+        opciones = [("— Sin estado —", "")] + [(e, e) for e in ESTADOS_ACTIVIDAD[1:]]
 
-        bf = tk.Frame(f, bg=CARD_BG, pady=(16, 0))
-        bf.pack(fill="x")
+        for label_txt, valor in opciones:
+            color = COLOR_ESTADO.get(valor, TEXT_SECONDARY)
+            fila = tk.Frame(f, bg=CARD_BG, cursor="hand2")
+            fila.pack(fill="x", pady=1)
+            lbl = tk.Label(fila, text=f"○  {label_txt}",
+                           font=("Segoe UI", 10), fg=color, bg=CARD_BG,
+                           anchor="w", padx=14, pady=7, cursor="hand2")
+            lbl.pack(fill="x")
 
-        btn(bf, "💾 Aplicar", aplicar, color=C_PROYECTOS).pack(side="right", padx=(4, 0))
-        btn(bf, "Cancelar", cancelar, color=CARD_BG).pack(side="right")
+            def _make_cmd(v):
+                return lambda e=None: _aplicar_masivo(v)
 
-        # Bindear teclado
-        popup.bind("<Return>", lambda e: aplicar())
-        popup.bind("<Escape>", lambda e: cancelar())
+            lbl.bind("<Button-1>", _make_cmd(valor))
+            fila.bind("<Button-1>", _make_cmd(valor))
+
+            def _hover_in(e, w=lbl):
+                w.config(bg="#e0f2f1")
+                w.master.config(bg="#e0f2f1")
+
+            def _hover_out(e, w=lbl):
+                w.config(bg=CARD_BG)
+                w.master.config(bg=CARD_BG)
+
+            lbl.bind("<Enter>", _hover_in)
+            lbl.bind("<Leave>", _hover_out)
+
+        tk.Frame(f, bg=BORDER, height=1).pack(fill="x", pady=(10, 0))
+        btn(f, "Cancelar", _on_popup_close, color=CARD_BG).pack(anchor="e", pady=(8, 0))
+
+        popup.update_idletasks()
+        rx = self.winfo_rootx() + self.winfo_width() // 2 - popup.winfo_width() // 2
+        ry = self.winfo_rooty() + self.winfo_height() // 2 - popup.winfo_height() // 2
+        popup.geometry(f"+{rx}+{ry}")
+        popup.bind("<Escape>", lambda e: _on_popup_close())
 
     def _after_act(self):
         """Recarga los datos después de una edición"""
@@ -3793,7 +3800,7 @@ class HistorialTab(tk.Frame):
         sf.pack(fill="x", padx=8, pady=(0,4))
         label(sf, "Buscar:", fg=TEXT_SECONDARY).pack(side="left")
         self.search_var = tk.StringVar()
-        self.search_var.trace("w", lambda *a: self._cargar_lista())
+        self.search_var.trace_add("write", lambda *a: self._cargar_lista())
         entry(sf, textvariable=self.search_var, width=22).pack(side="left", padx=6)
 
         self.tree_lista = ttk.Treeview(left, show="headings", style="Dark.Treeview", selectmode="browse")
