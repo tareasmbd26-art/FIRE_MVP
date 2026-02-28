@@ -1,0 +1,17 @@
+C:\Users\MAYKOLL-PC\Desktop\FIRETRACE 8.0\firetrace8.py:423: DeprecationWarning: trace_variable() is deprecated and not supported with Tcl 9; use trace_add() instead.
+  self.search_var.trace("w", lambda *a: self.load())
+Traceback (most recent call last):
+  File "C:\Users\MAYKOLL-PC\Desktop\FIRETRACE 8.0\firetrace8.py", line 4618, in <module>
+    app = FireTraceApp()
+  File "C:\Users\MAYKOLL-PC\Desktop\FIRETRACE 8.0\firetrace8.py", line 2408, in __init__
+    self._build()
+    ~~~~~~~~~~~^^
+  File "C:\Users\MAYKOLL-PC\Desktop\FIRETRACE 8.0\firetrace8.py", line 2499, in _build
+    frame = TabClass(self.nb)
+  File "C:\Users\MAYKOLL-PC\Desktop\FIRETRACE 8.0\firetrace8.py", line 408, in __init__
+    self._build()
+    ~~~~~~~~~~~^^
+  File "C:\Users\MAYKOLL-PC\Desktop\FIRETRACE 8.0\firetrace8.py", line 441, in _build
+    btn(bf, "\U0001f4e5 Carga Masiva", self.carga_masiva, color=C_CLIENTES).pack(side="right", padx=4)
+                               ^^^^^^^^^^^^^^^^^
+AttributeError: 'ClientesTab' object has no attribute 'carga_masiva'
